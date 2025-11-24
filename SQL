@@ -1,0 +1,306 @@
+select * from admissions;
+
+select * from patients;
+set search_path to hospital
+-----1.Retrieve the list of all male patients who were born after 1990, including their patient ID, first
+--name, last name, and date of birth.
+
+SELECT 
+    "PatientID",
+    "FirstName",
+    "LastName",
+    "DateOfBirth"
+FROM patients
+WHERE "Gender"  = 'Male'
+  AND "DateOfBirth" > '1990-01-01';
+--- no patient 
+
+------2.Produce a report showing the ten most recent appointments in the system, ordered from the
+--newest to the oldest.
+SELECT *
+FROM appointments
+ORDER by "AppointmentID"  DESC
+LIMIT 10;
+--3.Generate a report that shows all appointments along with the full names of the patients and
+---doctors involved.
+SELECT 
+    a."AppointmentID",
+    a."AppointmentDate",
+    p."FirstName" || ' ' || p."LastName" AS patient_name,
+    d."FirstName" || ' ' || d."LastName" AS doctor_name
+FROM appointments a
+JOIN patients p 
+    ON a."PatientID" = p."PatientID"
+JOIN doctors d 
+    ON a."DoctorID" = d."DoctorID";
+----4.Prepare a list that shows all patients together with any treatments they have received, ensuring
+---that patients without treatments also appear in the results.
+SELECT 
+    p."PatientID",
+    p."FirstName" || ' ' || p."LastName" AS patient_name,
+    t."TreatmentType",
+    t."TreatmentID"
+FROM patients p
+LEFT JOIN treatments t
+    ON p."PatientID" = t."TreatmentID";
+select * from treatments;
+----5.Identify any treatments recorded in the system that do not have a matching appointment.
+SELECT 
+    t."TreatmentID",
+    t."TreatmentType",
+    p."FirstName" || ' ' || p."LastName" AS patient_name,
+    t."AppointmentID",
+    t."TreatmentID"
+FROM treatments t
+LEFT JOIN appointments a
+    ON t."AppointmentID" = a."AppointmentID"
+LEFT JOIN patients p
+    ON a."PatientID" = p."PatientID"
+WHERE a."AppointmentID" IS NULL;
+----6.Create a summary that shows how many appointments each doctor has handled, ordered from
+--the highest to the lowest count.
+SELECT 
+    d."DoctorID",
+    d."FirstName" || ' ' || d."LastName" AS doctor_name,
+    COUNT(a."AppointmentID") AS total_appointments
+FROM doctors d
+LEFT JOIN appointments a
+    ON d."DoctorID" = a."DoctorID"
+GROUP BY d."DoctorID", d."FirstName", d."LastName"
+ORDER BY total_appointments DESC;
+----7.Produce a list of doctors who have handled more than twenty appointments, showing their
+---doctor ID, specialization, and total appointment count.
+SELECT 
+    d."DoctorID",
+    d."Specialization",
+    COUNT(a."AppointmentID") AS total_appointments
+FROM doctors d
+JOIN appointments a
+    ON d."DoctorID" = a."DoctorID"
+GROUP BY d."DoctorID", d."Specialization"
+HAVING COUNT(a."AppointmentID") > 20
+ORDER BY total_appointments DESC;
+-----8.Retrieve the details of all patients who have had appointments with doctors whose
+--specialization is “Cardiology.”
+SELECT DISTINCT
+    p."PatientID",
+    p."FirstName" || ' ' || p."LastName" AS patient_name,
+    p."DateOfBirth"
+FROM patients p
+JOIN appointments a
+    ON p."PatientID" = a."PatientID"
+JOIN doctors d
+    ON a."DoctorID" = d."DoctorID"
+WHERE d."Specialization" = 'Cardiology';
+----9.Produce a list of patients who have at least one bill that remains unpaid.
+SELECT DISTINCT
+    p."PatientID",
+    p."FirstName",
+    p."LastName"
+FROM patients p
+JOIN bills b 
+    ON p."PatientID" = p."PatientID"
+WHERE b."Status" = 'Unpaid';
+
+-----10. Retrieve all bills whose total amount is higher than the average total amount for all bills in
+--the system.
+SELECT *
+FROM bills
+WHERE "TotalAmount" > (
+    SELECT AVG("TotalAmount")
+    FROM bills
+);
+---11.For each patient in the database, identify their most recent appointment and list it along with
+--the patient’s ID.
+
+WITH ranked_appointments AS (
+    SELECT 
+        a."AppointmentID",
+        a."PatientID",
+        a."AppointmentDate",
+        ROW_NUMBER() OVER (PARTITION BY a."PatientID" ORDER BY a."AppointmentDate" DESC) AS rn
+    FROM appointments a
+)
+SELECT 
+    ra."PatientID",
+    ra."AppointmentID",
+    ra."AppointmentDate"
+FROM ranked_appointments ra
+WHERE ra.rn = 1;
+---12.For every appointment in the system, assign a sequence number that ranks each patient’s
+---appointments from most recent to oldest.
+SELECT
+    a."AppointmentID",
+    a."PatientID",
+    a."AppointmentDate",
+    ROW_NUMBER() OVER (
+        PARTITION BY a."PatientID"
+        ORDER BY a."AppointmentDate" DESC
+    ) AS appointment_rank
+FROM appointments a
+ORDER BY a."PatientID", appointment_rank;
+---13.Generate a report showing the number of appointments per day for October 2021, including a
+--running total across the month.
+SELECT
+    DATE(a."AppointmentDate") AS appointment_day,
+    COUNT(a."AppointmentID") AS daily_appointments,
+    SUM(COUNT(a."AppointmentID")) OVER (
+        ORDER BY DATE(a."AppointmentDate")
+    ) AS running_total
+FROM appointments a
+WHERE a."AppointmentDate" >= '2021-10-01'
+  AND a."AppointmentDate" < '2021-11-01'
+GROUP BY DATE(a."AppointmentDate")
+ORDER BY appointment_day;
+---14.Using a temporary query structure, calculate the average, minimum, and maximum total bill
+--amount, and then return these values in a single result set.
+
+WITH bill_summary AS (
+    SELECT
+        AVG("TotalAmount") AS avg_bill,
+        MIN("TotalAmount") AS min_bill,
+        MAX("TotalAmount") AS max_bill
+    FROM bills
+)
+SELECT *
+FROM bill_summary;
+------15.Build a query that identifies all patients who currently have an outstanding balance, based on
+--information from admissions and billing records.
+ SELECT DISTINCT
+    p."PatientID",
+    p."FirstName" || ' ' || p."LastName" AS patient_name,
+    SUM(b."TotalAmount" - b."PaidAmount") AS outstanding_balance
+FROM patients p
+JOIN admissions a
+    ON p."PatientID" = a."PatientID"
+JOIN bills b
+    ON p."PatientID" = p."PatientID"
+GROUP BY p."PatientID", p."FirstName", p."LastName"
+HAVING SUM(b."TotalAmount" - b."PaidAmount") > 0;
+---16.Create a query that generates all dates from January 1 to January 15, 2021, and show how
+--many appointments occurred on each of those dates.
+WITH calendar AS (
+    SELECT generate_series(
+        '2021-01-01'::date,
+        '2021-01-15'::date,
+        interval '1 day'
+    ) AS appointment_day
+)
+SELECT 
+    c.appointment_day,
+    COUNT(a."AppointmentID") AS total_appointments
+FROM calendar c
+LEFT JOIN appointments a
+    ON DATE(a."AppointmentDate") = c.appointment_day
+GROUP BY c.appointment_day
+ORDER BY c.appointment_day;
+---17.Add a new patient record to the Patients table, providing appropriate information for all
+--required fields.
+
+INSERT INTO Patients (
+    "PatientID",
+    "FirstName",
+    "LastName",
+    "Gender",
+    "DateOfBirth",
+    "Email",
+    "PhoneNumber"
+)
+VALUES (
+    'P1001',
+    'Jane',
+    'Doe',
+    'Female',
+    '1992-08-15',
+    'janedoe@example.com',
+    '0712345678'
+);
+---18.Modify the appointments table so that any appointment with a NULL status is updated to
+---show “Scheduled.”
+UPDATE appointments
+SET "Status" = 'Scheduled'
+WHERE "Status" IS NULL;
+
+---19.Remove all prescription records that belong to appointments marked as “Cancelled.”
+DELETE FROM prescriptions
+WHERE "AppointmentID" IN (
+    SELECT "AppointmentID"
+    FROM appointments
+    WHERE "Status" = 'Cancelled'
+);
+---20.Create a stored procedure that adds a new record to the Doctors table.
+CREATE OR REPLACE PROCEDURE AddDoctor(
+    p_DoctorID VARCHAR,
+    p_FirstName VARCHAR,
+    p_LastName VARCHAR,
+    p_Specialization VARCHAR,
+    p_PhoneNumber VARCHAR,
+    p_Email VARCHAR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO Doctors (
+        "DoctorID",
+        "FirstName",
+        "LastName",
+        "Specialization",
+        "PhoneNumber",
+        "Email"
+    )
+    VALUES (
+        p_DoctorID,
+        p_FirstName,
+        p_LastName,
+        p_Specialization,
+        p_PhoneNumber,
+        p_Email
+    );
+END;
+$$;
+
+--21.Create a stored procedure that records a new appointment and automatically performs
+--validation before inserting.
+CREATE OR REPLACE PROCEDURE AddAppointment(
+    p_AppointmentID VARCHAR,
+    p_PatientID VARCHAR,
+    p_DoctorID VARCHAR,
+    p_AppointmentDate TIMESTAMP,
+    p_Status VARCHAR
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    -- Validate patient exists
+    IF NOT EXISTS (SELECT 1 FROM patients WHERE "PatientID" = p_PatientID) THEN
+        RAISE EXCEPTION 'Patient with ID % does not exist', p_PatientID;
+    END IF;
+
+    -- Validate doctor exists
+    IF NOT EXISTS (SELECT 1 FROM doctors WHERE "DoctorID" = p_DoctorID) THEN
+        RAISE EXCEPTION 'Doctor with ID % does not exist', p_DoctorID;
+    END IF;
+
+    -- Validate appointment date is in the future
+    IF p_AppointmentDate <= NOW() THEN
+        RAISE EXCEPTION 'Appointment date % must be in the future', p_AppointmentDate;
+    END IF;
+
+    -- Insert the appointment
+    INSERT INTO appointments (
+        "AppointmentID",
+        "PatientID",
+        "DoctorID",
+        "AppointmentDate",
+        "Status"
+    )
+    VALUES (
+        p_AppointmentID,
+        p_PatientID,
+        p_DoctorID,
+        p_AppointmentDate,
+        p_Status
+    );
+
+END;
+$$;
